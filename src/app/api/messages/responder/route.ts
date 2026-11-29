@@ -7,7 +7,9 @@ import {
   getResponderStatus,
   approvePendingReply,
   rejectPendingReply,
+  refinePendingReply,
   readAiStats,
+  type RefineStyle,
 } from '@/lib/messaging/responder';
 
 /**
@@ -32,7 +34,7 @@ export async function GET(request: NextRequest) {
 }
 
 /**
- * POST: Control the responder (start/stop/approve/reject).
+ * POST: Control the responder (start/stop/approve/reject/refine).
  */
 export async function POST(request: NextRequest) {
   try {
@@ -61,6 +63,17 @@ export async function POST(request: NextRequest) {
         }
         await approvePendingReply(user.workspace, convId, edited);
         return NextResponse.json({ message: 'Antwort gesendet' });
+      }
+      case 'refine': {
+        const convId = body.conversationId as string;
+        const text = body.text as string | undefined;
+        if (!convId || !text?.trim()) {
+          return NextResponse.json({ detail: 'conversationId und text erforderlich' }, { status: 400 });
+        }
+        const styleRaw = String(body.style ?? 'improve');
+        const style: RefineStyle = styleRaw === 'shorter' || styleRaw === 'friendlier' ? styleRaw : 'improve';
+        const reply = await refinePendingReply(user.workspace, convId, text, style);
+        return NextResponse.json({ reply });
       }
       case 'reject': {
         const convId = body.conversationId as string;

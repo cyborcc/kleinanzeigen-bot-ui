@@ -163,6 +163,8 @@ interface PendingReply {
   conversationId: string;
   conversation: ConversationDetail;
   suggestedReply: string;
+  /** Second, shorter suggestion (review mode only). */
+  alternativeReply?: string;
   createdAt: number;
   status: 'pending' | 'approved' | 'rejected' | 'sent' | 'error';
   error?: string;
@@ -220,11 +222,18 @@ function pruneSet(set: Set<string>, max: number): void {
 async function generateReply(
   workspace: string,
   conv: ConversationDetail,
+  variant: 'default' | 'short' = 'default',
 ): Promise<string> {
   const config = readMergedConfig(workspace);
   const aiConfig = (config?.ai as Record<string, string>) ?? {};
 
-  const systemPrompt = buildSystemPrompt(workspace, conv);
+  let systemPrompt = buildSystemPrompt(workspace, conv);
+  if (variant === 'short') {
+    systemPrompt += `
+
+## Variante: knapp und direkt
+Formuliere die Antwort in höchstens 1-2 kurzen Sätzen, sachlich-freundlich und ohne Floskeln. Die CORE-Regeln gelten unverändert.`;
+  }
   const messages = buildChatMessages(conv, systemPrompt);
 
   const result = await chatCompletion(
@@ -238,6 +247,28 @@ async function generateReply(
   }
 
   return result.content;
+}
+
+/**
+ * Generate the main suggestion plus a shorter alternative in parallel. Only fails when both fail.
+ */
+async function generateReplyPair(
+  workspace: string,
+  conv: ConversationDetail,
+): Promise<{ reply: string; alternative?: string }> {
+  const [main, alt] = await Promise.allSettled([
+    generateReply(workspace, conv),
+    generateReply(workspace, conv, 'short'),
+  ]);
+  const mainReply = main.status === 'fulfilled' ? main.value.trim() : '';
+  const altReply = alt.status === 'fulfilled' ? alt.value.trim() : '';
+  if (!mainReply && !altReply) {
+    throw (main.status === 'rejected' ? main.reason : new Error('Leere KI-Antwort'));
+  }
+  return {
+    reply: mainReply || altReply,
+    alternative: mainReply && altReply && altReply !== mainReply ? altReply : undefined,
+  };
 }
 
 /**
@@ -320,17 +351,30 @@ async function pollAndRespond(workspace: string): Promise<void> {
       const availability = (rules.availability as Array<{ days: string; from: string; to: string }>) ?? [];
 
       if (isUserEscalated || (isSchedule && availability.length === 0)) {
-        let suggestedReply: string;
-        try { suggestedReply = await generateReply(workspace, fullConv); } catch { suggestedReply = ''; }
+        let suggestedReply = '';
+        let alternativeReply: string | undefined;
+        try {
+          const pair = await generateReplyPair(workspace, fullConv);
+          suggestedReply = pair.reply;
+          alternativeReply = pair.alternative;
+        } catch { /* leave the suggestion empty, the user writes their own */ }
         state.pendingReplies.set(conv.id, {
           conversationId: conv.id, conversation: fullConv,
-          suggestedReply: suggestedReply || '', createdAt: Date.now(), status: 'pending',
+          suggestedReply: suggestedReply || '', alternativeReply, createdAt: Date.now(), status: 'pending',
         });
         continue;
       }
 
-      // Generate reply
-      const reply = await generateReply(workspace, fullConv);
+      // Generate reply (review mode gets a second, shorter suggestion as well)
+      let reply: string;
+      let alternativeReply: string | undefined;
+      if (state.mode === 'review') {
+        const pair = await generateReplyPair(workspace, fullConv);
+        reply = pair.reply;
+        alternativeReply = pair.alternative;
+      } else {
+        reply = await generateReply(workspace, fullConv);
+      }
 
       if (state.mode === 'auto') {
         // Random delay: 30-120 seconds (anti-bot detection)
@@ -357,7 +401,7 @@ async function pollAndRespond(workspace: string): Promise<void> {
         // Review mode
         state.pendingReplies.set(conv.id, {
           conversationId: conv.id, conversation: fullConv,
-          suggestedReply: reply, createdAt: Date.now(), status: 'pending',
+          suggestedReply: reply, alternativeReply, createdAt: Date.now(), status: 'pending',
         });
       }
     }
@@ -460,6 +504,7 @@ export function getResponderStatus(workspace: string): {
     buyerName: string;
     adTitle: string | null;
     suggestedReply: string;
+    alternativeReply?: string;
     status: string;
     createdAt: number;
   }>;
@@ -470,6 +515,7 @@ export function getResponderStatus(workspace: string): {
     buyerName: p.conversation.buyerName,
     adTitle: p.conversation.adTitle,
     suggestedReply: p.suggestedReply,
+    alternativeReply: p.alternativeReply,
     status: p.status,
     createdAt: p.createdAt,
   }));
@@ -517,4 +563,58 @@ export async function approvePendingReply(
 export function rejectPendingReply(workspace: string, conversationId: string): void {
   const state = getState(workspace);
   state.pendingReplies.delete(conversationId);
+}
+
+export type RefineStyle = 'improve' | 'shorter' | 'friendlier';
+
+const REFINE_INSTRUCTIONS: Record<RefineStyle, string> = {
+  improve: 'Verbessere den Entwurf: Rechtschreibung, Grammatik und Formulierung. Behalte Inhalt, Zahlen, Preise und Absichten bei und verändere den Ton nur, wenn er unpassend ist.',
+  shorter: 'Kürze den Entwurf auf das Wesentliche (höchstens 1-2 Sätze). Behalte Inhalt, Zahlen, Preise und Absichten bei.',
+  friendlier: 'Formuliere den Entwurf freundlicher und lockerer. Behalte Inhalt, Zahlen, Preise und Absichten bei.',
+};
+
+/**
+ * Let the AI rework the seller's own draft for a pending reply (spelling, tone, length),
+ * using the conversation and the ad rules as context. Nothing is sent.
+ */
+export async function refinePendingReply(
+  workspace: string,
+  conversationId: string,
+  draft: string,
+  style: RefineStyle = 'improve',
+): Promise<string> {
+  const text = draft.trim();
+  if (!text) throw new Error('Kein Text zum Verbessern');
+
+  const state = getState(workspace);
+  const pending = state.pendingReplies.get(conversationId);
+  if (!pending) throw new Error('Keine ausstehende Antwort für diese Konversation');
+
+  const config = readMergedConfig(workspace);
+  const aiConfig = (config?.ai as Record<string, string>) ?? {};
+
+  const systemPrompt = `${buildSystemPrompt(workspace, pending.conversation)}
+
+## AUFGABE: Entwurf überarbeiten
+Du hast einen eigenen Entwurf für deine nächste Antwort geschrieben. ${REFINE_INSTRUCTIONS[style]}
+- Die CORE-Regeln oben gelten weiterhin (keine verbindlichen Zusagen, keine erfundenen Details).
+- Gib NUR den fertigen Nachrichtentext zurück, ohne Anführungszeichen, Erklärung oder Einleitung.`;
+
+  const messages = [
+    ...buildChatMessages(pending.conversation, systemPrompt),
+    { role: 'user', content: `Mein Entwurf:
+${text}` },
+  ];
+
+  const result = await chatCompletion(
+    aiConfig,
+    'text',
+    { messages, max_tokens: 400, temperature: 0.4 },
+    { timeoutMs: 60000, accept: (content) => content.trim().length > 0 },
+  );
+  if (!result.ok) {
+    throw new Error(`LLM API Fehler: ${result.status} — ${result.detail}`);
+  }
+
+  return result.content.trim().replace(/^["„“]+|["“”]+$/g, '').trim();
 }

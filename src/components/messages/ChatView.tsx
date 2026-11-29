@@ -2,7 +2,7 @@
 
 import { useRef, useEffect, useState, useCallback } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useConversation, useSendMessage, useResponderStatus, useResponderControl } from '@/hooks/useMessages';
+import { useConversation, useSendMessage, useResponderStatus, useResponderControl, useRefineReply, type RefineStyle } from '@/hooks/useMessages';
 import { Spinner, Button } from '@/components/ui';
 import type { Message } from '@/types/message';
 import styles from './Messages.module.scss';
@@ -35,7 +35,12 @@ function adImageUrl(url: string | null | undefined): string {
 function PendingReplyBanner({ conversationId }: { conversationId: string }) {
   const { data: responder } = useResponderStatus();
   const control = useResponderControl();
-  const [editedReply, setEditedReply] = useState<string | null>(null);
+  const refine = useRefineReply();
+  // Own edits per suggestion tab (0 = main, 1 = alternative) and an undo stack for AI rewrites.
+  const [active, setActive] = useState<0 | 1>(0);
+  const [edits, setEdits] = useState<Record<number, string>>({});
+  const [undoStack, setUndoStack] = useState<Array<{ tab: 0 | 1; text: string }>>([]);
+  const [refineError, setRefineError] = useState<string | null>(null);
 
   const pending = responder?.pendingReplies?.find(
     p => p.conversationId === conversationId && p.status === 'pending',
@@ -44,7 +49,37 @@ function PendingReplyBanner({ conversationId }: { conversationId: string }) {
   if (!pending) return null;
 
   const isEscalated = pending.suggestedReply.startsWith('[ESKALIERT]');
-  const displayReply = editedReply ?? (isEscalated ? '' : pending.suggestedReply);
+  const suggestions = [isEscalated ? '' : pending.suggestedReply, pending.alternativeReply ?? ''];
+  const hasAlternative = !isEscalated && !!pending.alternativeReply;
+  const tab = hasAlternative ? active : 0;
+  const displayReply = edits[tab] ?? suggestions[tab];
+  const busy = control.isPending || refine.isPending;
+
+  const setReply = (text: string) => setEdits(prev => ({ ...prev, [tab]: text }));
+
+  const runRefine = (style: RefineStyle) => {
+    const text = displayReply.trim();
+    if (!text || busy) return;
+    setRefineError(null);
+    refine.mutate(
+      { conversationId, text, style },
+      {
+        onSuccess: (res) => {
+          setUndoStack(prev => [...prev, { tab, text: displayReply }]);
+          setEdits(prev => ({ ...prev, [tab]: res.reply }));
+        },
+        onError: (err) => setRefineError(err instanceof Error ? err.message : 'KI-Überarbeitung fehlgeschlagen'),
+      },
+    );
+  };
+
+  const undo = () => {
+    const last = undoStack[undoStack.length - 1];
+    if (!last) return;
+    setUndoStack(prev => prev.slice(0, -1));
+    setEdits(prev => ({ ...prev, [last.tab]: last.text }));
+    setActive(last.tab);
+  };
 
   return (
     <div className={styles.pendingBanner}>
@@ -53,19 +88,36 @@ function PendingReplyBanner({ conversationId }: { conversationId: string }) {
           <path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 14v-4m0-4h.01" />
         </svg>
         <span>{isEscalated ? 'Eskaliert — Bitte manuell prüfen' : 'KI-Antwortvorschlag'}</span>
+        {hasAlternative && (
+          <div className={styles.pendingTabs} role="tablist">
+            {[0, 1].map(i => (
+              <button
+                key={i}
+                type="button"
+                role="tab"
+                aria-selected={tab === i}
+                className={`${styles.pendingTab} ${tab === i ? styles.pendingTabActive : ''}`}
+                onClick={() => setActive(i as 0 | 1)}
+              >
+                {i === 0 ? 'Vorschlag 1' : 'Vorschlag 2 (kürzer)'}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       <textarea
         className={styles.pendingTextarea}
         value={displayReply}
-        onChange={(e) => setEditedReply(e.target.value)}
-        rows={3}
-        placeholder={isEscalated ? 'Eigene Antwort schreiben...' : ''}
+        onChange={(e) => setReply(e.target.value)}
+        rows={4}
+        placeholder={isEscalated ? 'Eigene Antwort schreiben und von der KI verbessern lassen...' : ''}
       />
+      {refineError && <div className={styles.pendingError}>{refineError}</div>}
       <div className={styles.pendingActions}>
         <Button
           variant="primary"
           size="sm"
-          disabled={!displayReply.trim() || control.isPending}
+          disabled={!displayReply.trim() || busy}
           loading={control.isPending}
           onClick={() => control.mutate({
             action: 'approve',
@@ -76,9 +128,29 @@ function PendingReplyBanner({ conversationId }: { conversationId: string }) {
           Senden
         </Button>
         <Button
+          variant="secondary"
+          size="sm"
+          disabled={!displayReply.trim() || busy}
+          loading={refine.isPending}
+          onClick={() => runRefine('improve')}
+        >
+          Mit KI verbessern
+        </Button>
+        <Button variant="ghost" size="sm" disabled={!displayReply.trim() || busy} onClick={() => runRefine('shorter')}>
+          Kürzer
+        </Button>
+        <Button variant="ghost" size="sm" disabled={!displayReply.trim() || busy} onClick={() => runRefine('friendlier')}>
+          Freundlicher
+        </Button>
+        {undoStack.length > 0 && (
+          <Button variant="ghost" size="sm" disabled={busy} onClick={undo}>
+            Rückgängig
+          </Button>
+        )}
+        <Button
           variant="ghost"
           size="sm"
-          disabled={control.isPending}
+          disabled={busy}
           onClick={() => control.mutate({ action: 'reject', conversationId })}
         >
           Verwerfen
