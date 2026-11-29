@@ -16,6 +16,26 @@ import type { AdStatsEntry } from '@/types/stats';
 import { SaveAsTemplateModal } from './SaveAsTemplateModal';
 import styles from './AdTable.module.scss';
 
+// "Hot" ads: lots of visitors AND lots of watchlist entries. Static thresholds are enough for a
+// private seller's account; tweak here if the numbers drift.
+type Heat = 'hot' | 'warm' | 'none';
+const HOT_VIEWS = 300;
+const HOT_WATCHLIST = 20;
+
+function heatOf(views: number, watchlist: number): Heat {
+  if (views >= HOT_VIEWS && watchlist >= HOT_WATCHLIST) return 'hot';
+  if ((views >= 150 && watchlist >= 8) || views >= 500 || watchlist >= 15) return 'warm';
+  return 'none';
+}
+
+function FlameIcon() {
+  return (
+    <svg className={styles.flame} width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M12.9 2.2c.3 2.6-.6 4.2-2 5.9C9.3 9.7 8 11.2 8 13.6c0 1.2.4 2.2 1 3-.1-1.8.8-3 2-4 1.4-1.2 2.4-2.6 2.2-4.6 2.5 1.7 4.8 4.4 4.8 7.9 0 3.9-3.1 7.1-7 7.1s-7-3.2-7-7.1c0-3 1.6-5.2 3.4-7.2 1.6-1.8 3.4-3.7 3.5-6.9.1-.1.0-.1 0 0z" />
+    </svg>
+  );
+}
+
 export type AdSortKey = 'title' | 'price' | 'apr' | 'category' | 'shipping_type' | 'created_on' | 'updated_on' | 'status' | 'views' | 'watchlist' | 'expires_at' | 'republication_interval';
 
 interface AdTableProps {
@@ -201,6 +221,12 @@ export function AdTable({ ads, selectedFiles, onSelect, selectMode = false, sort
             <th className={`${styles.th} ${styles.thTitle} thSortable`} onClick={() => handleSort('title')}>
               Anzeige {activeSortIcon('title')}
             </th>
+            <th className={`${styles.th} ${styles.thViews} thSortable`} onClick={() => handleSort('views')}>
+              Besucher {activeSortIcon('views')}
+            </th>
+            <th className={`${styles.th} ${styles.thWatchlist} thSortable`} onClick={() => handleSort('watchlist')}>
+              Merkliste {activeSortIcon('watchlist')}
+            </th>
             <th className={`${styles.th} ${styles.thPrice} thSortable`} onClick={() => handleSort('price')}>
               Preis {activeSortIcon('price')}
             </th>
@@ -218,12 +244,6 @@ export function AdTable({ ads, selectedFiles, onSelect, selectMode = false, sort
             </th>
             <th className={`${styles.th} ${styles.thShipping} thSortable`} onClick={() => handleSort('shipping_type')}>
               Versandart {activeSortIcon('shipping_type')}
-            </th>
-            <th className={`${styles.th} ${styles.thViews} thSortable`} onClick={() => handleSort('views')}>
-              Besucher {activeSortIcon('views')}
-            </th>
-            <th className={`${styles.th} ${styles.thWatchlist} thSortable`} onClick={() => handleSort('watchlist')}>
-              Merkliste {activeSortIcon('watchlist')}
             </th>
             <th className={`${styles.th} ${styles.thCreated} thSortable`} onClick={() => handleSort('created_on')}>
               Erstellt {activeSortIcon('created_on')}
@@ -299,8 +319,10 @@ export function AdTable({ ads, selectedFiles, onSelect, selectMode = false, sort
                           )}
                           {adStats && (
                             <>
-                              <span className={styles.metaChip}>
-                                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                              <span className={`${styles.metaChip}${heatOf(adStats.views, adStats.watchlist) === 'hot' ? ` ${styles.metaChipHot}` : ''}`}>
+                                {heatOf(adStats.views, adStats.watchlist) === 'hot'
+                                  ? <FlameIcon />
+                                  : <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>}
                                 {adStats.views}
                               </span>
                               <span className={styles.metaChip}>
@@ -314,6 +336,29 @@ export function AdTable({ ads, selectedFiles, onSelect, selectMode = false, sort
                     </div>
                   </div>
                 </td>
+
+                {(() => {
+                  const views = adStats?.views ?? 0;
+                  const watchlist = adStats?.watchlist ?? 0;
+                  const heat = heatOf(views, watchlist);
+                  const heatCls = heat === 'hot' ? ` ${styles.statHot}` : heat === 'warm' ? ` ${styles.statWarm}` : '';
+                  const heatTitle = heat === 'hot'
+                    ? `Brennt: ${views} Besucher, ${watchlist} auf der Merkliste`
+                    : undefined;
+                  return (
+                    <>
+                      <td className={`${styles.td} ${styles.tdViews}`}>
+                        <span className={`${styles.stat}${heatCls}`} title={heatTitle}>
+                          {heat === 'hot' && <FlameIcon />}
+                          {views}
+                        </span>
+                      </td>
+                      <td className={`${styles.td} ${styles.tdWatchlist}`}>
+                        <span className={`${styles.stat}${heatCls}`}>{watchlist}</span>
+                      </td>
+                    </>
+                  );
+                })()}
 
                 <td className={`${styles.td} ${styles.tdPrice}`}>{formatPrice(ad)}</td>
 
@@ -343,9 +388,6 @@ export function AdTable({ ads, selectedFiles, onSelect, selectMode = false, sort
                 </td>
 
                 <td className={`${styles.td} ${styles.tdShipping}`}><ShippingCell ad={ad} /></td>
-
-                <td className={`${styles.td} ${styles.tdViews}`}>{adStats?.views ?? 0}</td>
-                <td className={`${styles.td} ${styles.tdWatchlist}`}>{adStats?.watchlist ?? 0}</td>
 
                 <td className={`${styles.td} ${styles.tdCreated}`}>
                   {ad.created_on ? new Date(ad.created_on).toLocaleDateString('de-DE') : '–'}
