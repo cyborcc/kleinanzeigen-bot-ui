@@ -15,7 +15,7 @@ export interface AiEndpoint {
 
 const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
 const SWISSCOM_BASE_URL = 'https://code.myai.swisscom.ch/v1';
-const SWISSCOM_PRIMARY_MODEL = 'qwen3.5-397b-a17b';
+const SWISSCOM_PRIMARY_MODEL = 'qwen3.8-27b';
 // glm-5.2 returns empty answers within a small token budget (it thinks first); the flash
 // variant answers directly and also understands images.
 const SWISSCOM_FALLBACK_MODEL = 'glm-5.3-flash';
@@ -56,7 +56,7 @@ function legacyEndpoint(config: AiConfig, purpose: AiPurpose): AiEndpoint {
 /**
  * Ordered list of providers to try for a request. Each one is only included when its key is
  * configured on the server:
- *   1. Swisscom Qwen 3.5      (SWISSCOM_QWEN_API_KEY) - primary for text and images
+ *   1. Swisscom Qwen 3.8      (SWISSCOM_QWEN_API_KEY) - primary for text and images
  *   2. KI-Connect NRW Mistral (KICONNECT_API_KEY)     - independent provider, covers a Swisscom outage
  *   3. Swisscom GLM 5.3 Flash (SWISSCOM_QWEN_API_KEY) - covers a model-specific failure
  * Without a Swisscom key the OpenRouter-style settings from config.yaml are used as primary.

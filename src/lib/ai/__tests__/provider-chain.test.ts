@@ -24,7 +24,7 @@ describe('resolveAiEndpoints', () => {
     process.env.KICONNECT_API_KEY = 'ki-key';
     const eps = resolveAiEndpoints({}, 'text');
     expect(eps.map((e) => [e.label, e.model])).toEqual([
-      ['Swisscom', 'qwen3.5-397b-a17b'],
+      ['Swisscom', 'qwen3.8-27b'],
       ['KI-Connect NRW', 'inferenz-mistral-small-4-119b'],
       ['Swisscom', 'glm-5.3-flash'],
     ]);
@@ -53,7 +53,7 @@ describe('aiChat provider chain', () => {
     );
     expect(res.ok).toBe(true);
     expect(seen).toEqual([
-      'code.myai.swisscom.ch:qwen3.5-397b-a17b:nothink',
+      'code.myai.swisscom.ch:qwen3.8-27b:nothink',
       'chat.kiconnect.nrw:inferenz-mistral-small-4-119b:-',
       'code.myai.swisscom.ch:glm-5.3-flash:-',
     ]);
