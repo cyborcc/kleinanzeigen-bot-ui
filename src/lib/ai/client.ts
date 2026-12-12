@@ -6,6 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { budgetRemainingMs, budgetSpent, type AiBudget } from './budget';
 import type { AiFailureReason } from './messages';
+import { resolveAiEndpoints } from './provider';
 
 export const AI_CALL_TIMEOUT_MS = 60_000;
 const RETRY_DELAY_MS = 1500;
@@ -17,6 +18,8 @@ export interface AiConnection {
   apiKey: string;
   referer?: string;
   appName?: string;
+  /** Provider-specific switches merged into the request body (e.g. Qwen thinking off). */
+  extraBody?: Record<string, unknown>;
 }
 
 /** Connection plus the models the app uses: text model and, for photos, the vision model. */
@@ -117,7 +120,7 @@ async function attempt(conn: AiConnection, body: Record<string, unknown>, timeou
         ...(conn.referer ? { 'HTTP-Referer': conn.referer } : {}),
         ...(conn.appName ? { 'X-Title': conn.appName } : {}),
       },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ ...body, ...conn.extraBody }),
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (err) {
@@ -151,7 +154,7 @@ async function attempt(conn: AiConnection, body: Record<string, unknown>, timeou
   };
 }
 
-export async function aiChat(conn: AiConnection, req: AiRequest): Promise<AiResult> {
+async function aiChatOnce(conn: AiConnection, req: AiRequest): Promise<AiResult> {
   const timeoutMs = req.timeoutMs ?? AI_CALL_TIMEOUT_MS;
   const retryDelay = req.retryDelayMs ?? RETRY_DELAY_MS;
   if (budgetSpent(req.budget)) return { ok: false, reason: 'timeout' };
@@ -191,6 +194,36 @@ export async function aiChat(conn: AiConnection, req: AiRequest): Promise<AiResu
     console.warn(`[ai] ${req.model} failed (${result.reason})${result.detail ? `: ${result.detail}` : ''}`);
     return { ok: false, reason: result.reason };
   }
+}
+
+/**
+ * Chat across the server-managed provider chain (Swisscom Qwen -> KI-Connect -> Swisscom GLM, see
+ * provider.ts) when SWISSCOM_QWEN_API_KEY / KICONNECT_API_KEY are set; each provider brings its own
+ * model, so req.model is ignored then. Without those keys the single configured connection is used.
+ * The next provider is tried on any failure except an exhausted request budget.
+ */
+export async function aiChat(conn: AiConnection, req: AiRequest): Promise<AiResult> {
+  if (!process.env.SWISSCOM_QWEN_API_KEY && !process.env.KICONNECT_API_KEY) return aiChatOnce(conn, req);
+  const purpose = hasImages(req.messages) ? 'vision' : 'text';
+  const endpoints = resolveAiEndpoints({}, purpose);
+  if (endpoints.length === 0) return aiChatOnce(conn, req);
+  let last: AiResult = { ok: false, reason: 'server' };
+  const failures: string[] = [];
+  for (const ep of endpoints) {
+    if (budgetSpent(req.budget)) return { ok: false, reason: 'timeout' };
+    const result = await aiChatOnce(
+      { baseUrl: ep.baseUrl, apiKey: ep.apiKey, extraBody: ep.extraBody, referer: conn.referer, appName: conn.appName },
+      { ...req, model: ep.model },
+    );
+    if (result.ok) {
+      if (failures.length > 0) console.warn(`[ai] Fallback auf ${ep.label} (${ep.model}) nach: ${failures.join(' | ')}`);
+      return result;
+    }
+    failures.push(`${ep.label}/${ep.model}: ${result.reason}`);
+    last = result;
+  }
+  console.warn(`[ai] Alle Anbieter fehlgeschlagen: ${failures.join(' | ')}`);
+  return last;
 }
 
 export interface AiDefaults {
