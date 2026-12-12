@@ -7,7 +7,7 @@ export { ComboSelect } from './ComboSelect/ComboSelect';
 export { Textarea } from './Textarea/Textarea';
 export { Toggle } from './Toggle/Toggle';
 export { Checkbox } from './Checkbox/Checkbox';
-export { Modal, ModalText, ModalSteps, ModalStack, ModalList, ModalListItem, showConfirm, showTypedConfirm } from './Modal/Modal';
+export { Modal, ModalText, ModalSteps, ModalStack, ModalList, ModalListItem, showConfirm, showTypedConfirm, showRepostActionPicker } from './Modal/Modal';
 export { ToastProvider, useToast } from './Toast/ToastProvider';
 export { Badge } from './Badge/Badge';
 export type { BadgeVariant } from './Badge/Badge';

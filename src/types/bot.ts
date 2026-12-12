@@ -46,6 +46,9 @@ export interface Job {
   // The user sent the publish with the quota dialog's „Trotzdem versuchen“ (`ignore_quota`). A repeat of the job keeps it.
   // (The fee override `ignore_fees` lives only in the request: it is never stored on a job.)
   ignore_quota?: boolean;
+  // Follow-up bot command started when this job completes successfully (republish: reserve the old listing). A repeat keeps it.
+  on_success_command?: string;
+  on_success_label?: string;
   // `fields` runs: whether the post-job hook could read and store the category fields (unset until the hook ran).
   fields_saved?: boolean;
   // Publish runs: old ads the bot kept online because their replacement was not confirmed active yet (set when the run ends).

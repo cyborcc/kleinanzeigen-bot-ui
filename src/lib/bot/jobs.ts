@@ -136,7 +136,7 @@ export function startJob(
   userId: string = '',
   scheduledBy?: string,
   forceVisible: boolean = false,
-  options: { files?: string[]; log?: string[]; ignoreQuota?: boolean } = {},
+  options: { files?: string[]; log?: string[]; ignoreQuota?: boolean; onSuccess?: { command: string; label: string } } = {},
 ): Job {
   assertQueueCapacity(userId);
   cleanupJobs();
@@ -156,6 +156,8 @@ export function startJob(
     force_visible: forceVisible || undefined,
     files: options.files?.length ? options.files : undefined,
     ignore_quota: options.ignoreQuota || undefined,
+    on_success_command: options.onSuccess?.command,
+    on_success_label: options.onSuccess?.label,
   };
 
   jobs.set(jobId, job);

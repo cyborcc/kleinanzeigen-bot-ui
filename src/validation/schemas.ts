@@ -151,6 +151,8 @@ export const publishOptionsSchema = z.object({
   ignore_quota: z.boolean().default(false),
   // Send the publish although ads cost money on Kleinanzeigen („Trotzdem versuchen“ of the fee dialog).
   ignore_fees: z.boolean().default(false),
+  // What happens to the old listing of a republish: delete it (bot default), keep it, or reserve/deactivate it once the new one is online.
+  after_action: z.enum(['delete', 'keep', 'reserve', 'deactivate']).default('delete'),
 });
 
 // Save new ads as Kleinanzeigen drafts: `ads` can only be `new` (the bot has nothing else to draft); `files` narrows the run to those ad files.

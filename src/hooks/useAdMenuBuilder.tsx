@@ -3,7 +3,7 @@
 import { useCallback, useRef } from 'react';
 import { useTransitionRouter as useRouter } from '@/hooks/useTransitionRouter';
 import { useQueryClient } from '@tanstack/react-query';
-import { useToast, showConfirm } from '@/components/ui';
+import { useToast, showConfirm, showRepostActionPicker } from '@/components/ui';
 import type { DropdownMenuItem } from '@/components/ui';
 import { api } from '@/lib/api/client';
 import { useAds, useUpdateAdByFile } from '@/hooks/useAds';
@@ -66,7 +66,7 @@ export function useAdMenuBuilder({ onSaveAsTemplate, order }: AdMenuOptions): (a
   // publish/update: the ad list is checked against the catalog first (publish: then the quota). Feedback from the click on
   // (toast), and a second click meanwhile starts nothing.
   const checking = useRef(false);
-  const runCheckedBotCommand = useCallback(async (command: 'publish' | 'update', ads: string, successMsg: string, errorMsg: string, publishOrder?: string[]) => {
+  const runCheckedBotCommand = useCallback(async (command: 'publish' | 'update', ads: string, successMsg: string, errorMsg: string, publishOrder?: string[], afterAction?: string) => {
     if (checking.current) return;
     checking.current = true;
     toast('info', 'Anzeigen werden geprüft …');
@@ -76,7 +76,7 @@ export function useAdMenuBuilder({ onSaveAsTemplate, order }: AdMenuOptions): (a
         await runBotCommand('/api/bot/update', ads, successMsg, errorMsg);
         return;
       }
-      const outcome = await publishWithQuota({ ads, body: { ads }, order: publishOrder });
+      const outcome = await publishWithQuota({ ads, body: afterAction ? { ads, after_action: afterAction } : { ads }, order: publishOrder });
       if (reportPublishOutcome(toast, outcome, successMsg)) {
         refreshAds();
         queryClient.invalidateQueries({ queryKey: ['jobs'] });
@@ -122,7 +122,10 @@ export function useAdMenuBuilder({ onSaveAsTemplate, order }: AdMenuOptions): (a
           );
           if (!ok) return;
         }
-        runCheckedBotCommand('publish', ad.id ? String(ad.id) : 'new', 'Veröffentlichung gestartet', 'Fehler beim Veröffentlichen', selectedFirstOrder([ad.file], order));
+        // A republish: ask what happens to the old listing (delete / keep / reserve) before anything starts.
+        const afterAction = ad.id ? await showRepostActionPicker() : undefined;
+        if (afterAction === null) return;
+        runCheckedBotCommand('publish', ad.id ? String(ad.id) : 'new', 'Veröffentlichung gestartet', 'Fehler beim Veröffentlichen', selectedFirstOrder([ad.file], order), afterAction);
       } });
       // The bot saves the ad as a draft on Kleinanzeigen without publishing it; it cannot delete drafts, so a second run makes a second one.
       if (!ad.id && ad.active !== false && supports('draft')) {

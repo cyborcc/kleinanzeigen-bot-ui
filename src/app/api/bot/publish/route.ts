@@ -26,7 +26,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { ads, force, keep_old, verbose, files, ignore_quota, ignore_fees } = parsed.data;
+    const { ads, force, keep_old, verbose, files, ignore_quota, ignore_fees, after_action } = parsed.data;
     const validatedAds = validateAdsParam(ads, new Set(['all', 'due', 'new', 'changed']));
     // A partial publish is `--ads=new` on exactly the chosen files: only never-published ads can be chosen.
     if (files && validatedAds !== 'new') throw new ApiError(400, 'Einzelne Anzeigen lassen sich nur mit ads=new veröffentlichen');
@@ -45,12 +45,16 @@ export async function POST(request: NextRequest) {
     const flags = buildFlags({
       ads: validatedAds,
       force,
-      keepOld: keep_old,
+      // Keep/reserve/deactivate: the bot must not delete the old listing; the reserve runs afterwards as a follow-up job.
+      keepOld: keep_old || after_action !== 'delete',
       verbose,
     });
     // Stored for „Wiederholen“ only when the gate really let a stop through (a moot override must not carry over).
     const job = startJob(`publish ${flags}`.trim(), user.workspace, user.id, undefined, false, {
       files: runFiles, log: gate.log, ignoreQuota: gate.overrode.quota || undefined,
+      onSuccess: (after_action === 'reserve' || after_action === 'deactivate') && /^\d+$/.test(validatedAds)
+        ? { command: `reserve --ads=${validatedAds}`, label: 'altes Inserat reservieren' }
+        : undefined,
     });
     return NextResponse.json(withUserLabel(job));
   } catch (error) {

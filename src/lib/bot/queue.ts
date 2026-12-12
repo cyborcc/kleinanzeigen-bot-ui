@@ -1,4 +1,4 @@
-import { jobs, cancelJob } from '@/lib/bot/jobs';
+import { jobs, cancelJob, startJob } from '@/lib/bot/jobs';
 import { runBotCommand, hasBrowserConnectionError } from '@/lib/bot/runner';
 import { onJobStarting, onJobCompleted } from '@/lib/bot/hooks';
 import { activateForLegacyBot, restoreLegacyFlips } from '@/lib/bot/legacy/inactive-ids';
@@ -326,6 +326,15 @@ async function executeAndAdvance(jobId: string, command: string, workspace: stri
       visibleAvailable: canRunVisible(),
     })) {
       requeued = scheduleVisibleRetry(finalJob, command, workspace);
+    }
+    // Follow-up of a successful job (republish: reserve the old listing).
+    if (finalJob && !cancelled && !requeued && finalJob.status === 'completed' && finalJob.on_success_command) {
+      try {
+        const followup = startJob(finalJob.on_success_command, workspace, finalJob.user_id);
+        finalJob.output += `\n--- Folgeaktion „${finalJob.on_success_label ?? finalJob.on_success_command}“ als Job ${followup.job_id} eingeplant ---\n`;
+      } catch (err) {
+        console.warn('[queue] follow-up not started:', reasonOf(err));
+      }
     }
     // The user hears about the final state only: a run that is retried automatically is not reported, a cancel never.
     if (finalJob && !cancelled && !requeued) {
