@@ -27,6 +27,8 @@ import { AdMetaChips, shippingSizeLabel } from './AdMetaChips';
 import { AdWarningIcon } from './AdWarningIcon';
 import styles from './AdTable.module.scss';
 import { AdPhoneList } from './AdPhoneList';
+import { heatOf } from '@/lib/ads/heat';
+import { FlameIcon } from './FlameIcon';
 
 export type AdSortKey = 'title' | 'price' | 'apr' | 'apr_room' | 'category' | 'shipping_type' | 'created_on' | 'updated_on' | 'status' | 'views' | 'watchlist' | 'expires_at' | 'republication_interval' | 'next_repub';
 
@@ -234,6 +236,12 @@ export function AdTable({ ads, selectedFiles, onSelect, selectMode = false, sort
             <Th sticky="start" className={styles.thTitle} onSort={() => handleSort('title')} sortIcon={activeSortIcon('title')}>
               Anzeige
             </Th>
+            <Th hideNarrow align="center" className={styles.thViews} onSort={() => handleSort('views')} sortIcon={activeSortIcon('views')}>
+              Besucher
+            </Th>
+            <Th hideNarrow align="center" className={styles.thWatchlist} onSort={() => handleSort('watchlist')} sortIcon={activeSortIcon('watchlist')}>
+              Merkliste
+            </Th>
             <Th className={styles.thPrice} onSort={() => handleSort('price')} sortIcon={activeSortIcon('price')}>
               Preis
             </Th>
@@ -251,12 +259,6 @@ export function AdTable({ ads, selectedFiles, onSelect, selectMode = false, sort
             </Th>
             <Th hideNarrow className={styles.thShipping} onSort={() => handleSort('shipping_type')} sortIcon={activeSortIcon('shipping_type')}>
               Versandart
-            </Th>
-            <Th hideNarrow align="center" className={styles.thViews} onSort={() => handleSort('views')} sortIcon={activeSortIcon('views')}>
-              Besucher
-            </Th>
-            <Th hideNarrow align="center" className={styles.thWatchlist} onSort={() => handleSort('watchlist')} sortIcon={activeSortIcon('watchlist')}>
-              Merkliste
             </Th>
             <Th hideNarrow className={styles.thCreated} onSort={() => handleSort('created_on')} sortIcon={activeSortIcon('created_on')}>
               Erstellt
@@ -284,6 +286,8 @@ export function AdTable({ ads, selectedFiles, onSelect, selectMode = false, sort
               : null;
 
             const warnings = rowWarnings(ad);
+            const heat = heatOf(adStats?.views ?? 0, adStats?.watchlist ?? 0);
+            const heatCls = heat === 'hot' ? ` ${styles.statHot}` : heat === 'warm' ? ` ${styles.statWarm}` : '';
             const rowCls = [
               isSelected ? styles.rowSelected : '',
               isDraft ? styles.rowDraft : '',
@@ -337,6 +341,16 @@ export function AdTable({ ads, selectedFiles, onSelect, selectMode = false, sort
                   </div>
                 </Td>
 
+                <Td hideNarrow nowrap align="center">
+                  <span className={`${styles.stat}${heatCls}`} title={heat === 'hot' ? `Brennt: ${adStats?.views} Besucher, ${adStats?.watchlist} auf der Merkliste` : undefined}>
+                    {heat === 'hot' && <FlameIcon className={styles.flame} />}
+                    {adStats?.views ?? 0}
+                  </span>
+                </Td>
+                <Td hideNarrow nowrap align="center">
+                  <span className={`${styles.stat}${heatCls}`}>{adStats?.watchlist ?? 0}</span>
+                </Td>
+
                 <Td nowrap>{formatPrice(ad)}</Td>
 
                 <Td nowrap align="center">
@@ -370,8 +384,6 @@ export function AdTable({ ads, selectedFiles, onSelect, selectMode = false, sort
 
                 <Td hideNarrow nowrap><ShippingCell ad={ad} /></Td>
 
-                <Td hideNarrow nowrap align="center">{adStats?.views ?? 0}</Td>
-                <Td hideNarrow nowrap align="center">{adStats?.watchlist ?? 0}</Td>
 
                 <Td hideNarrow nowrap>
                   {ad.created_on ? formatDay(ad.created_on) : '–'}

@@ -122,6 +122,15 @@ export function useResponderStatus() {
   });
 }
 
+export type RefineStyle = 'improve' | 'shorter' | 'friendlier';
+
+export function useRefineReply() {
+  return useMutation({
+    mutationFn: ({ conversationId, text, style }: { conversationId: string; text: string; style: RefineStyle }) =>
+      api.post<{ reply: string }>('/api/messages/responder', { action: 'refine', conversationId, text, style }),
+  });
+}
+
 export function useResponderControl() {
   const queryClient = useQueryClient();
   return useMutation({

@@ -4,6 +4,8 @@ import { detectSizeGroup } from '@/lib/shipping';
 import type { AdListItem } from '@/types/ad';
 import type { AdStatsEntry } from '@/types/stats';
 import styles from './AdMetaChips.module.scss';
+import { heatOf } from '@/lib/ads/heat';
+import { FlameIcon } from './FlameIcon';
 
 /** Parcel size of a shipped ad (S/M/L, I = individual); empty for pickup or no shipping. */
 export function shippingSizeLabel(ad: AdListItem): string {
@@ -32,8 +34,10 @@ export function AdMetaChips({ ad, stats }: { ad: AdListItem; stats: AdStatsEntry
       )}
       {stats && (
         <>
-          <span className={styles.chip} title="Besucher">
-            <UiIcon name="eyeFeather" size={11} strokeWidth={2} />
+          <span className={`${styles.chip}${heatOf(stats.views, stats.watchlist) === 'hot' ? ` ${styles.hot}` : ''}`} title="Besucher">
+            {heatOf(stats.views, stats.watchlist) === 'hot'
+              ? <FlameIcon size={11} />
+              : <UiIcon name="eyeFeather" size={11} strokeWidth={2} />}
             {stats.views}
           </span>
           <span className={styles.chip} title="Merkliste">

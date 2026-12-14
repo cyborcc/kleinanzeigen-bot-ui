@@ -10,6 +10,8 @@ import {
   readAiStats,
   setConversationUnlimited,
   liftHourlyLimit,
+  refinePendingReply,
+  type RefineStyle,
 } from '@/lib/messaging/responder';
 import { readJsonBody } from '@/lib/api/request-body';
 
@@ -64,6 +66,16 @@ export async function POST(request: NextRequest) {
         }
         await approvePendingReply(user.workspace, convId, edited);
         return NextResponse.json({ message: 'Antwort gesendet' });
+      }
+      case 'refine': {
+        const convId = body.conversationId;
+        const text = body.text;
+        if (typeof convId !== 'string' || !convId || typeof text !== 'string' || !text.trim() || text.length > 4000) {
+          return NextResponse.json({ detail: 'conversationId und text erforderlich' }, { status: 400 });
+        }
+        const style: RefineStyle = body.style === 'shorter' || body.style === 'friendlier' ? body.style : 'improve';
+        const reply = await refinePendingReply(user.workspace, convId, text, style);
+        return NextResponse.json({ reply });
       }
       case 'reject': {
         const convId = body.conversationId as string;

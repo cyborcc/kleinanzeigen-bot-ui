@@ -199,3 +199,47 @@
   line-height: var(--leading-none);
   margin-top: var(--space-0-5);
 }
+
+/* Visitors / watchlist: emphasised numbers, heat colours (orange = warm, red + flame = hot) */
+.thViews, .thWatchlist { color: var(--text-primary); }
+
+.stat {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 44px;
+  padding: 2px 10px;
+  border-radius: var(--radius-md);
+  font-weight: var(--font-semibold);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  background: var(--overlay-soft);
+}
+
+.statWarm {
+  color: var(--orange);
+  background: var(--orange-muted);
+}
+
+.statHot {
+  color: var(--red);
+  background: var(--red-muted);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--red) 40%, transparent);
+}
+
+.flame {
+  flex-shrink: 0;
+  transform-origin: 50% 100%;
+  animation: flameFlicker 1.6s ease-in-out infinite;
+}
+
+@keyframes flameFlicker {
+  0%, 100% { transform: scale(1) rotate(-2deg); }
+  35% { transform: scale(1.12, 1.2) rotate(2deg); }
+  70% { transform: scale(0.96, 1.05) rotate(-1deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flame { animation: none; }
+}

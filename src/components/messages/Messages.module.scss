@@ -545,7 +545,37 @@
 
 .pendingActions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+.pendingTabs {
+  display: flex;
+  gap: var(--space-1);
+  margin-left: auto;
+}
+
+.pendingTab {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  padding: 2px var(--space-2);
+  font-size: var(--font-size-xs);
+  font-family: inherit;
+  background: var(--bg-primary);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.pendingTabActive {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: var(--font-semibold);
+}
+
+.pendingError {
+  font-size: var(--font-size-xs);
+  color: var(--red);
+  margin-bottom: var(--space-2);
 }
 
 // Phone: page head, notices and the list card in the normal flow; the list grows with its rows and the page

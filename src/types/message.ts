@@ -99,6 +99,7 @@ export interface PendingReplySummary {
   buyerName: string;
   adTitle: string | null;
   suggestedReply: string;
+  alternativeReply?: string;
   status: string;
   createdAt: number;
   /** Set when a send limit turned an automatic reply into a suggestion. */
