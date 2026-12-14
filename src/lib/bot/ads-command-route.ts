@@ -1,3 +1,4 @@
+import { buildAdList } from '@/lib/ads/ad-list';
 import { NextRequest, NextResponse } from 'next/server';
 import { allAdsOptionsSchema } from '@/validation/schemas';
 import type { AuthUser } from '@/lib/auth/middleware';
@@ -30,6 +31,17 @@ export async function startOnlineAdsCommand(request: NextRequest, user: AuthUser
 
   const { ads, verbose } = parsed.data;
   const flags = buildFlags({ ads: validateAdsParam(ads, ALL_ONLY), verbose });
-  const job = startJob(`${command} ${flags}`.trim(), user.workspace, user.id);
+  // „Inserat löschen und aus der Liste entfernen“: remember the local files of the chosen IDs now (the run may rewrite them).
+  let removeFiles: string[] | undefined;
+  if (command === 'delete' && (body as { remove_local?: unknown }).remove_local === true && /^\d+(,\d+)*$/.test(ads)) {
+    const ids = new Set(ads.split(',').map(Number));
+    removeFiles = buildAdList(user.workspace, { migrate: false }).ads.map((listed) => listed.item)
+      .filter((ad) => typeof ad.id === 'number' && ids.has(ad.id))
+      .map((ad) => ad.file);
+  }
+  const line = `${command} ${flags}`.trim();
+  const job = removeFiles?.length
+    ? startJob(line, user.workspace, user.id, undefined, false, { removeFiles })
+    : startJob(line, user.workspace, user.id);
   return NextResponse.json(withUserLabel(job));
 }

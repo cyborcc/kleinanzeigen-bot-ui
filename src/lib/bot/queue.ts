@@ -1,4 +1,5 @@
 import { jobs, cancelJob, startJob } from '@/lib/bot/jobs';
+import { removeAdFiles } from '@/lib/ads/remove-ad';
 import { runBotCommand, hasBrowserConnectionError } from '@/lib/bot/runner';
 import { onJobStarting, onJobCompleted } from '@/lib/bot/hooks';
 import { activateForLegacyBot, restoreLegacyFlips } from '@/lib/bot/legacy/inactive-ids';
@@ -326,6 +327,17 @@ async function executeAndAdvance(jobId: string, command: string, workspace: stri
       visibleAvailable: canRunVisible(),
     })) {
       requeued = scheduleVisibleRetry(finalJob, command, workspace);
+    }
+    // Delete with „auch aus der Liste entfernen“: only after a clean run, so a failed delete keeps the local ad.
+    if (finalJob && !cancelled && !requeued && finalJob.status === 'completed' && !finalJob.ad_issues?.length && finalJob.remove_files_on_success) {
+      for (const file of finalJob.remove_files_on_success) {
+        try {
+          if (await removeAdFiles(workspace, file)) finalJob.output += `\n--- Aus der Liste entfernt: ${file} ---\n`;
+        } catch (err) {
+          finalJob.output += `\n--- Konnte ${file} nicht aus der Liste entfernen ---\n`;
+          console.warn('[queue] local remove failed:', reasonOf(err));
+        }
+      }
     }
     // Follow-up of a successful job (republish: reserve the old listing).
     if (finalJob && !cancelled && !requeued && finalJob.status === 'completed' && finalJob.on_success_command) {

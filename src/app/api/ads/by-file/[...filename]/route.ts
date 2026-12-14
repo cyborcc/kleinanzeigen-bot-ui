@@ -3,13 +3,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adUpdateSchema } from '@/validation/schemas';
 import { getCurrentUser } from '@/lib/auth/middleware';
 import { findAdByFile, readAd, writeAd, applyAdUpdates } from '@/lib/yaml/ads';
+import { removeAdFiles } from '@/lib/ads/remove-ad';
 import { loadCatAttrsData, translateAttrValues } from '@/lib/ads/normalize-attributes';
 import { computeContentHash } from '@/lib/ads/content-hash';
 import { toNFC } from '@/lib/images/normalize';
 import path from 'path';
-import { unlink, rm } from 'fs/promises';
-import { existsSync, readdirSync } from 'fs';
-import { resolveImageMatches } from '@/lib/images/resolve';
 import {
   archiveAdFolder,
   unarchiveAdFolder,
@@ -172,26 +170,9 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
     const { filename } = await context.params;
     const filePath = filename.join('/');
 
-    const result = await findAdByFile(filePath, user.workspace);
-    if (!result) {
+    const resolvedPath = await removeAdFiles(user.workspace, filePath);
+    if (!resolvedPath) {
       return NextResponse.json({ detail: `Datei ${filePath} nicht gefunden` }, { status: 404 });
-    }
-
-    const { path: resolvedPath } = result;
-    const adDir = path.dirname(resolvedPath);
-    const ad = await readAd(resolvedPath);
-    const adsRoot = path.join(user.workspace, 'ads');
-
-    // Delete the ad's own referenced images, then its YAML.
-    for (const match of resolveImageMatches(adDir, (ad.images as string[]) ?? [])) {
-      await unlink(match);
-    }
-    await unlink(resolvedPath);
-
-    // Remove the per-ad folder only once it is empty — template-agnostic (honors
-    // any folder_name_template), never deletes unrecognized files or the ads root.
-    if (adDir !== adsRoot && existsSync(adDir) && readdirSync(adDir).length === 0) {
-      await rm(adDir, { recursive: true, force: true });
     }
 
     return NextResponse.json({

@@ -136,7 +136,7 @@ export function startJob(
   userId: string = '',
   scheduledBy?: string,
   forceVisible: boolean = false,
-  options: { files?: string[]; log?: string[]; ignoreQuota?: boolean; onSuccess?: { command: string; label: string } } = {},
+  options: { files?: string[]; log?: string[]; ignoreQuota?: boolean; onSuccess?: { command: string; label: string }; removeFiles?: string[] } = {},
 ): Job {
   assertQueueCapacity(userId);
   cleanupJobs();
@@ -158,6 +158,7 @@ export function startJob(
     ignore_quota: options.ignoreQuota || undefined,
     on_success_command: options.onSuccess?.command,
     on_success_label: options.onSuccess?.label,
+    remove_files_on_success: options.removeFiles?.length ? options.removeFiles : undefined,
   };
 
   jobs.set(jobId, job);

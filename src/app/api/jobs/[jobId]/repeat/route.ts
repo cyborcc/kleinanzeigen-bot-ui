@@ -89,6 +89,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
     if (originalJob.command.split(/\s+/)[0] === 'draft') files = draftRunFiles(workspace, files);
     const newJob = startJob(originalJob.command, workspace, userId, undefined, forceVisible, {
       files, log, ignoreQuota: overrode.quota || undefined,
+      removeFiles: originalJob.remove_files_on_success,
       onSuccess: originalJob.on_success_command
         ? { command: originalJob.on_success_command, label: originalJob.on_success_label ?? originalJob.on_success_command }
         : undefined,

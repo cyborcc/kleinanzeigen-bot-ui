@@ -379,16 +379,17 @@ function mountConfirm(props: Omit<ConfirmDialogProps, 'onDone'>): Promise<boolea
 }
 
 /**
- * Let the user select the safe follow-up action for an old listing before a
- * repost is queued.  This stays imperative like showConfirm so menu hooks can
- * use it without adding modal state to every card/table view.
+ * A dialog with one select box. Imperative like showConfirm so menu hooks can use it without adding
+ * modal state to every card/table view. Resolves null on cancel.
  */
-export function showRepostActionPicker(): Promise<'delete' | 'keep' | 'reserve' | 'deactivate' | null> {
-  return new Promise((resolve) => {
+function showSelectDialog<T extends string>(spec: {
+  title: string; message: string; label: string; options: Array<[T, string]>; initial: T; confirmText: string;
+}): Promise<T | null> {
+  return new Promise<T | null>((resolve) => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     let closed = false;
-    function cleanup(result: 'delete' | 'keep' | 'reserve' | 'deactivate' | null): void {
+    function cleanup(result: T | null): void {
       if (closed) return;
       closed = true;
       document.removeEventListener('keydown', onKey);
@@ -409,7 +410,7 @@ export function showRepostActionPicker(): Promise<'delete' | 'keep' | 'reserve' 
     header.className = styles.header;
     const title = document.createElement('h2');
     title.className = styles.title;
-    title.textContent = 'Altes Inserat nach dem Neu-Veröffentlichen';
+    title.textContent = spec.title;
     header.appendChild(title);
     content.appendChild(header);
 
@@ -417,29 +418,23 @@ export function showRepostActionPicker(): Promise<'delete' | 'keep' | 'reserve' 
     body.className = styles.body;
     const message = document.createElement('p');
     message.className = styles.confirmMessage;
-    message.textContent = 'Die Folgeaktion wird nur ausgeführt, wenn die Neuveröffentlichung erfolgreich war.';
+    message.textContent = spec.message;
     body.appendChild(message);
     const label = document.createElement('label');
-    label.textContent = 'Aktion für das alte Inserat';
+    label.textContent = spec.label;
     label.style.cssText = 'display:block;margin-top:var(--space-3);margin-bottom:var(--space-1);font-size:var(--font-size-sm);font-weight:var(--font-semibold);';
     const select = document.createElement('select');
-    select.setAttribute('aria-label', 'Aktion für das alte Inserat');
+    select.setAttribute('aria-label', spec.label);
     select.style.cssText = 'width:100%;min-height:40px;padding:0 var(--space-2);border:1px solid var(--border-color);border-radius:var(--radius-md);background:var(--bg-secondary);color:var(--text-primary);font:inherit;';
-    const options: Array<[string, string]> = [
-      ['delete', 'Altes Inserat löschen'],
-      ['keep', 'Altes Inserat behalten'],
-      ['reserve', 'Altes Inserat reservieren'],
-      ['deactivate', 'Altes Inserat deaktivieren (reservieren)'],
-    ];
-    for (const [value, text] of options) {
+    for (const [value, text] of spec.options) {
       const option = document.createElement('option');
       option.value = value;
       option.textContent = text;
       select.appendChild(option);
     }
-    select.value = 'reserve';
-    label.htmlFor = 'repost-after-action';
-    select.id = 'repost-after-action';
+    select.value = spec.initial;
+    label.htmlFor = 'select-dialog-choice';
+    select.id = 'select-dialog-choice';
     body.appendChild(label);
     body.appendChild(select);
     content.appendChild(body);
@@ -451,9 +446,9 @@ export function showRepostActionPicker(): Promise<'delete' | 'keep' | 'reserve' 
     cancel.style.cssText = 'padding:var(--space-1-5) var(--space-3);border:1px solid var(--border-color);border-radius:var(--radius-md);background:var(--bg-tertiary);color:var(--text-primary);font:inherit;font-weight:var(--font-semibold);cursor:pointer;';
     cancel.addEventListener('click', () => cleanup(null));
     const confirm = document.createElement('button');
-    confirm.textContent = 'Veröffentlichung starten';
+    confirm.textContent = spec.confirmText;
     confirm.style.cssText = 'padding:var(--space-1-5) var(--space-3);border:1px solid var(--accent);border-radius:var(--radius-md);background:var(--accent);color:var(--accent-text);font:inherit;font-weight:var(--font-semibold);cursor:pointer;';
-    confirm.addEventListener('click', () => cleanup(select.value as 'delete' | 'keep' | 'reserve' | 'deactivate'));
+    confirm.addEventListener('click', () => cleanup(select.value as T));
     footer.append(cancel, confirm);
     content.appendChild(footer);
     overlay.appendChild(content);
@@ -461,6 +456,38 @@ export function showRepostActionPicker(): Promise<'delete' | 'keep' | 'reserve' 
     function onKey(e: KeyboardEvent): void { if (e.key === 'Escape') cleanup(null); }
     document.addEventListener('keydown', onKey);
     select.focus();
+  });
+}
+
+/** What happens to the old listing when an ad is published again. */
+export function showRepostActionPicker(): Promise<'delete' | 'keep' | 'reserve' | 'deactivate' | null> {
+  return showSelectDialog({
+    title: 'Altes Inserat nach dem Neu-Veröffentlichen',
+    message: 'Die Folgeaktion wird nur ausgeführt, wenn die Neuveröffentlichung erfolgreich war.',
+    label: 'Aktion für das alte Inserat',
+    options: [
+      ['delete', 'Altes Inserat löschen'],
+      ['keep', 'Altes Inserat behalten'],
+      ['reserve', 'Altes Inserat reservieren'],
+      ['deactivate', 'Altes Inserat deaktivieren (reservieren)'],
+    ],
+    initial: 'reserve',
+    confirmText: 'Veröffentlichung starten',
+  });
+}
+
+/** Delete on Kleinanzeigen: keep the ad here as inactive, or remove it from the list as well. */
+export function showDeleteAdPicker(title: string): Promise<'keep' | 'remove' | null> {
+  return showSelectDialog({
+    title: 'Inserat auf Kleinanzeigen löschen',
+    message: `„${title}“ wird dauerhaft auf Kleinanzeigen gelöscht. Beim Entfernen aus der Liste werden auch Text und Bilder hier gelöscht, sobald das Löschen geklappt hat.`,
+    label: 'Die Anzeige in dieser Liste',
+    options: [
+      ['keep', 'Behalten (inaktiv, zum späteren Neu-Einstellen)'],
+      ['remove', 'Auch aus der Liste entfernen'],
+    ],
+    initial: 'keep',
+    confirmText: 'Löschen',
   });
 }
 

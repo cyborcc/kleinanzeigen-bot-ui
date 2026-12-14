@@ -47,6 +47,8 @@ export interface Job {
   // (The fee override `ignore_fees` lives only in the request: it is never stored on a job.)
   ignore_quota?: boolean;
   // Follow-up bot command started when this job completes successfully (republish: reserve the old listing). A repeat keeps it.
+  // Delete runs with „auch aus der Liste entfernen“: ad files removed locally once the job completed without a skipped ad.
+  remove_files_on_success?: string[];
   on_success_command?: string;
   on_success_label?: string;
   // `fields` runs: whether the post-job hook could read and store the category fields (unset until the hook ran).

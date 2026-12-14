@@ -3,7 +3,7 @@
 import { useCallback, useRef } from 'react';
 import { useTransitionRouter as useRouter } from '@/hooks/useTransitionRouter';
 import { useQueryClient } from '@tanstack/react-query';
-import { useToast, showConfirm, showRepostActionPicker } from '@/components/ui';
+import { useToast, showConfirm, showRepostActionPicker, showDeleteAdPicker } from '@/components/ui';
 import type { DropdownMenuItem } from '@/components/ui';
 import { api } from '@/lib/api/client';
 import { useAds, useUpdateAdByFile } from '@/hooks/useAds';
@@ -14,7 +14,7 @@ import type { AdListItem } from '@/types/ad';
 import type { Job } from '@/types/bot';
 import { isLiveDeletable, kaStateFor, statsFor } from '@/lib/ads/status';
 import { encodeAdFilePath } from '@/lib/ads/paths';
-import { confirmExtendFees, confirmOutdatedRun, confirmRemoveAds, confirmDeleteLiveAds } from '@/lib/ads/confirmations';
+import { confirmExtendFees, confirmOutdatedRun, confirmRemoveAds } from '@/lib/ads/confirmations';
 import { triggerLiveDelete } from '@/lib/ads/ad-actions';
 import { adEditHref } from '@/lib/ads/links';
 import { shareAdLink } from '@/lib/ads/share-link';
@@ -184,8 +184,9 @@ export function useAdMenuBuilder({ onSaveAsTemplate, order }: AdMenuOptions): (a
     } });
     if (isLiveDeletable(ad)) {
       items.push({ label: 'Inserat löschen', icon: <Icon paths={ICONS.Löschen} />, danger: true, onClick: async () => {
-        if (!(await confirmDeleteLiveAds(1, 0, ad.title))) return;
-        triggerLiveDelete(String(ad.id), toast, refreshAds);
+        const choice = await showDeleteAdPicker(ad.title || '(Ohne Titel)');
+        if (!choice) return;
+        triggerLiveDelete(String(ad.id), toast, refreshAds, choice === 'remove');
       } });
     }
     return items;
