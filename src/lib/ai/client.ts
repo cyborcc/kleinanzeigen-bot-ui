@@ -10,6 +10,8 @@ import { resolveAiEndpoints } from './provider';
 
 export const AI_CALL_TIMEOUT_MS = 60_000;
 const RETRY_DELAY_MS = 1500;
+/** Shortest attempt worth starting; short per-attempt timeouts (tests, quick calls) scale it to a quarter of theirs. */
+const MIN_ATTEMPT_MS = 5_000;
 // Reasoning tokens count against max_tokens (OpenRouter): room added when a reasoning model used up the cap before writing.
 const REASONING_HEADROOM_TOKENS = 4000;
 
@@ -159,6 +161,9 @@ async function aiChatOnce(conn: AiConnection, req: AiRequest): Promise<AiResult>
   const retryDelay = req.retryDelayMs ?? RETRY_DELAY_MS;
   if (budgetSpent(req.budget)) return { ok: false, reason: 'timeout' };
   const deadline = Date.now() + Math.min(timeoutMs * 2, budgetRemainingMs(req.budget));
+  const minAttempt = Math.min(MIN_ATTEMPT_MS, timeoutMs / 4);
+  // Another attempt only when, after the wait, enough time is left for it to get an answer.
+  const roomFor = (wait: number) => deadline - Date.now() - wait >= minAttempt;
   let messages = req.messages;
   let maxTokens = req.maxTokens;
   let withoutPhotos = false;
@@ -182,11 +187,11 @@ async function aiChatOnce(conn: AiConnection, req: AiRequest): Promise<AiResult>
       withoutPhotos = true;
       continue;
     }
-    if (result.reason === 'reasoning-limit' && req.maxTokens !== undefined && maxTokens === req.maxTokens && Date.now() < deadline) {
+    if (result.reason === 'reasoning-limit' && req.maxTokens !== undefined && maxTokens === req.maxTokens && roomFor(0)) {
       maxTokens = req.maxTokens + REASONING_HEADROOM_TOKENS;
       continue;
     }
-    if (result.retryable && !retried && Date.now() + retryDelay < deadline) {
+    if (result.retryable && !retried && roomFor(retryDelay)) {
       retried = true;
       if (retryDelay > 0) await sleep(retryDelay);
       continue;

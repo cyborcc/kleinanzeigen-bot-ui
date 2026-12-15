@@ -3,6 +3,8 @@ import { unlink, rm } from 'fs/promises';
 import { existsSync, readdirSync } from 'fs';
 import { findAdByFile, readAd } from '@/lib/yaml/ads';
 import { resolveImageMatches } from '@/lib/images/resolve';
+import { removeFromQueue } from '@/lib/publish-throttle/store';
+import { toNFC } from '@/lib/images/normalize';
 
 /**
  * Remove an ad from the workspace: its referenced images, its YAML and the then empty per-ad folder.
@@ -21,6 +23,7 @@ export async function removeAdFiles(workspace: string, filePath: string): Promis
     await unlink(match);
   }
   await unlink(resolvedPath);
+  removeFromQueue(workspace, [toNFC(path.relative(workspace, resolvedPath))]);
 
   // Template-agnostic (honors any folder_name_template): never deletes unrecognized files or the ads root.
   if (adDir !== adsRoot && existsSync(adDir) && readdirSync(adDir).length === 0) {
