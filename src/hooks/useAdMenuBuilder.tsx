@@ -174,6 +174,15 @@ export function useAdMenuBuilder({ onSaveAsTemplate, order }: AdMenuOptions): (a
       if (!reserved) {
         items.push({ label: 'Aktualisieren', icon: <Icon paths={ICONS.Aktualisieren} />, onClick: () => runCheckedBotCommand('update', String(ad.id), 'Aktualisierung gestartet', 'Fehler beim Aktualisieren') });
       }
+      items.push({ label: 'Von Kleinanzeigen neu laden', icon: <Icon paths={ICONS.Herunterladen} />, onClick: async () => {
+        const ok = await showConfirm(
+          'Von Kleinanzeigen neu laden',
+          '„' + (ad.title || 'Diese Anzeige') + '" wird von Kleinanzeigen heruntergeladen. Lokale Änderungen an Text, Preis, Bildern und Kategorie werden dabei durch den Stand auf Kleinanzeigen ersetzt; Intervall, Preissenkung und Zähler bleiben erhalten.',
+          'Neu laden',
+          'Abbrechen',
+        );
+        if (ok) runBotCommand('/api/bot/download', String(ad.id), 'Download gestartet', 'Fehler beim Herunterladen');
+      } });
       if (isExtendable(ad, statsData)) {
         items.push({ label: 'Verlängern', icon: <Icon paths={ICONS.Verlängern} />, onClick: async () => {
           if (await confirmExtendFees('extend', { ads: String(ad.id) })) await runBotCommand('/api/bot/extend', String(ad.id), 'Verlängerung gestartet', 'Fehler beim Verlängern');

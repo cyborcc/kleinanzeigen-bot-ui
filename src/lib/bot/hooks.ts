@@ -255,7 +255,8 @@ export function onJobStarting(jobId: string, command: string, workspace: string)
     if (Date.now() - snap.ts > 3600000) snapshots.delete(id);
   }
 
-  if (!command.includes('download') || !command.includes('--ads=all')) return;
+  // download-all and a download of chosen IDs overwrite local files: their local-only fields are saved first.
+  if (!command.includes('download') || !(command.includes('--ads=all') || /--ads=\d/.test(command))) return;
 
   const downloadedDir = resolveDownloadDir(workspace);
   const archiveDir = resolveArchiveDir(workspace);
@@ -649,6 +650,12 @@ export function onJobCompleted(jobId: string, command: string, workspace: string
     // For partial downloads (new, specific IDs): merge new IDs into existing list
     if (!isDownloadAll) {
       const downloadedFiles = findAdFiles(workspace, { scanDir: downloadedDir, excludeDirs: [archiveDir] });
+      // Download of chosen IDs: the files this run rewrote get their local-only fields (counters, interval, price reduction …) back.
+      const idSnapshot = snapshots.get(jobId)?.entries;
+      snapshots.delete(jobId);
+      const startedMs = Date.parse(job.started_at);
+      const snapOfId = new Map((idSnapshot ?? []).map((e) => [e.id, e]));
+      const editFormShippingIds = editFormShippingAdIds(runOutput(job));
       const existing = readLastDownloadAll(workspace);
       const existingIds = existing ? new Set(existing.ids) : new Set<number>();
       let added = 0;
@@ -656,7 +663,28 @@ export function onJobCompleted(jobId: string, command: string, workspace: string
       for (const filePath of downloadedFiles) {
         const ad = readAd(filePath);
         if (typeof ad.id !== 'number') continue;
-        if (normalizeDownloadedAd(ad)) writeAd(filePath, ad);
+        let dirty = normalizeDownloadedAd(ad);
+        const snap = snapOfId.get(ad.id);
+        if (snap && !Number.isNaN(startedMs) && fs.statSync(filePath).mtimeMs >= startedMs) {
+          const restored: string[] = [];
+          for (const field of LOCAL_ONLY_FIELDS) {
+            if (editFormShippingIds.has(ad.id) && SHIPPING_FIELDS.has(field)) continue;
+            const snapVal = snap.fields[field];
+            if (snapVal === undefined || snapVal === null || (typeof snapVal === 'number' && snapVal === 0)) continue;
+            ad[field] = snapVal;
+            restored.push(field);
+          }
+          if (restored.length > 0) {
+            dirty = true;
+            log(job, `SYNC: ${adLabel(ad.title as string, ad.id)} — wiederhergestellt [${restored.join(', ')}]`);
+          }
+          // The ad lived as another file (e.g. under ads/): the fresh download replaces it, no second entry.
+          if (snap.filePath !== filePath && snap.inAds && fs.existsSync(snap.filePath)) {
+            removeAdFile(snap.filePath, workspace);
+            log(job, `LIVE: ads/-Kopie ersetzt → ${path.basename(snap.filePath)}`);
+          }
+        }
+        if (dirty) writeAd(filePath, ad);
         if (!existingIds.has(ad.id)) {
           existingIds.add(ad.id);
           added++;
