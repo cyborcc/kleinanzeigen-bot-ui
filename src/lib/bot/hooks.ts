@@ -246,6 +246,40 @@ export function removeAdFile(filePath: string, workspace: string): void {
 }
 
 /**
+ * A changed title makes the bot download into a new folder `ad_<id>_<title>` and leave the old one; list and bot then use
+ * whichever sorts first. Keeps one file per id in the download dir: the one this run wrote, else the one carrying the
+ * title Kleinanzeigen shows. Without an unambiguous winner nothing is removed. Returns the number of removed copies.
+ */
+function removeStaleCopies(workspace: string, job: Job): number {
+  const byId = new Map<number, { filePath: string; title: string; written: boolean }[]>();
+  const startedMs = Date.parse(job.started_at);
+  const scanDir = resolveDownloadDir(workspace);
+  for (const filePath of findAdFiles(workspace, { scanDir, excludeDirs: [resolveArchiveDir(workspace)] })) {
+    const ad = readAd(filePath);
+    if (typeof ad.id !== 'number') continue;
+    const written = !Number.isNaN(startedMs) && fs.statSync(filePath).mtimeMs >= startedMs;
+    byId.set(ad.id, [...(byId.get(ad.id) ?? []), { filePath, title: String(ad.title ?? ''), written }]);
+  }
+  const stats = loadStats(workspace).ads;
+  let removed = 0;
+  for (const [id, copies] of byId) {
+    if (copies.length < 2) continue;
+    const written = copies.filter((c) => c.written);
+    const online = stats[String(id)]?.current?.title;
+    let keep = written.length === 1 ? written : copies.filter((c) => c.title === online);
+    if (keep.length > 1) keep = keep.filter((c) => path.basename(path.dirname(c.filePath)).startsWith(`ad_${id}_${online?.slice(0, 40)}`));
+    if (keep.length !== 1) continue;
+    for (const { filePath } of copies) {
+      if (filePath === keep[0].filePath) continue;
+      removeAdFile(filePath, workspace);
+      removed++;
+      log(job, `CLEANUP: Veraltete Kopie entfernt → ${path.basename(path.dirname(filePath))} (ID ${id})`);
+    }
+  }
+  return removed;
+}
+
+/**
  * Save a snapshot of all local-only fields BEFORE a download-all runs.
  * Called from the queue before the bot process starts.
  */
@@ -690,6 +724,7 @@ export function onJobCompleted(jobId: string, command: string, workspace: string
           added++;
         }
       }
+      removeStaleCopies(workspace, job);
       flagUnresolvedShipping(workspace, job);
 
       if (added > 0) {
@@ -872,30 +907,7 @@ export function onJobCompleted(jobId: string, command: string, workspace: string
     archiveInactiveAdFolders(workspace);
     cleanOrphanedImageDirs(downloadedDir, job);
 
-    // Remove stale folders: folder name doesn't match YAML id while a correctly-named
-    // folder for the same id exists. Catches duplicates that survived due to missing snapshots
-    // (e.g. server restart mid-job) or in-place bot updates without folder rename.
-    const byId = new Map<number, string[]>();
-    for (const fp of findAdFiles(workspace, { scanDir: downloadedDir, excludeDirs: [archiveDir] })) {
-      let stalead: Record<string, unknown>;
-      try { stalead = readAd(fp); } catch { continue; }
-      if (typeof stalead.id !== 'number') continue;
-      const arr = byId.get(stalead.id) ?? [];
-      arr.push(fp);
-      byId.set(stalead.id, arr);
-    }
-    let staleCount = 0;
-    for (const [staleId, paths] of byId) {
-      if (paths.length <= 1) continue;
-      const canonical = paths.find(p => path.basename(path.dirname(p)) === `ad_${staleId}`);
-      if (!canonical) continue;
-      for (const fp of paths) {
-        if (fp === canonical) continue;
-        removeAdFile(fp, workspace);
-        staleCount++;
-        log(job, `CLEANUP: Verwaister Ordner entfernt → ${path.basename(path.dirname(fp))} (Duplikat von id: ${staleId})`);
-      }
-    }
+    const staleCount = removeStaleCopies(workspace, job);
     flagUnresolvedShipping(workspace, job);
     log(job, `--- Ad-Sync abgeschlossen: ${downloadedFiles.length} online, ${mergedCount} gemergt, ${newCount} neu${staleCount > 0 ? `, ${staleCount} Duplikate bereinigt` : ''} ---`);
   } catch (err) {
