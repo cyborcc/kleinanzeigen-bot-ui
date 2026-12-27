@@ -1016,13 +1016,12 @@ function logFallbackNotUsed(workspace: string, reason: string): void {
 }
 
 /**
- * After the session start the browser is no longer needed: the cookies run in HTTP mode, and a short-lived browser is started on
- * demand (403 fallback, token renewal). Marking it on-demand lets the idle timer close it after FALLBACK_IDLE_MS, which frees ~0.5 GB per account.
+ * After the session start the browser is no longer needed: the cookies run in HTTP mode and a short-lived browser is started on
+ * demand (403 fallback, token renewal). It is closed right away: the responder polls constantly, so an idle timer would never fire.
+ * Frees ~0.5 GB per account.
  */
-function releaseIdleBrowser(workspace: string, session: BrowserSession): void {
-  if (!session.proc) return;
-  session.onDemand = true;
-  touchOnDemandBrowser(workspace, session);
+function releaseIdleBrowser(_workspace: string, session: BrowserSession): void {
+  killSessionBrowser(session);
 }
 
 /** Keep an on-demand browser alive while it is used; close it after 2 minutes without a request. */
