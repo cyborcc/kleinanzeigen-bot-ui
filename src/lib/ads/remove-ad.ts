@@ -23,7 +23,7 @@ export async function removeAdFiles(workspace: string, filePath: string): Promis
     await unlink(match);
   }
   await unlink(resolvedPath);
-  removeFromQueue(workspace, [toNFC(path.relative(workspace, resolvedPath))]);
+  await removeFromQueue(workspace, [toNFC(path.relative(workspace, resolvedPath))]);
 
   // Template-agnostic (honors any folder_name_template): never deletes unrecognized files or the ads root.
   if (adDir !== adsRoot && existsSync(adDir) && readdirSync(adDir).length === 0) {

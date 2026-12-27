@@ -45,6 +45,6 @@ export async function startOnlineAdsCommand(request: NextRequest, user: AuthUser
   const job = removeFiles?.length
     ? startJob(line, user.workspace, user.id, undefined, false, { removeFiles })
     : startJob(line, user.workspace, user.id);
-  if (command === 'delete') dropQueuedOnlineAds(user.workspace, adsParam);
+  if (command === 'delete') await dropQueuedOnlineAds(user.workspace, adsParam);
   return NextResponse.json(withUserLabel(job));
 }

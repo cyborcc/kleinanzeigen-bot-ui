@@ -3,8 +3,8 @@
 import { Fragment, useRef, useEffect, useState, useCallback } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useConversation, useSendMessage, useResponderStatus, useResponderControl, useRefineReply, type RefineStyle } from '@/hooks/useMessages';
-import { Spinner, Button, LinkButton, MetaSep, Thumb, UiIcon, useToast } from '@/components/ui';
-import { BotBanner } from '@/components/bot/BotBanner';
+import { useAutoGrowTextarea, useEnterToSend } from '@/hooks/useComposerField';
+import { Spinner, Button, LinkButton, MetaSep, Notice, ReplyComposer, SegmentButton, Segmented, Thumb, UiIcon, useToast } from '@/components/ui';
 import { isAutoSentText } from '@/lib/messaging/auto-sent';
 import { ChatAdMenu } from './ChatAdMenu';
 import { readBlocked } from '@/lib/messaging/blocked';
@@ -15,6 +15,7 @@ import { formatDayMonthTime, formatDayMonthYear } from '@/lib/format-date';
 import { formatEuroCents } from '@/lib/format-number';
 import type { Message } from '@/types/message';
 import styles from './Messages.module.scss';
+import fieldStyles from '@/components/ui/ReplyComposer/ReplyComposer.module.scss';
 
 interface ChatViewProps {
   conversationId: string;
@@ -77,63 +78,66 @@ function PendingReplyBanner({ conversationId }: { conversationId: string }) {
   };
 
   return (
-    <div className={styles.pendingBanner}>
-      <div className={styles.pendingHeader}>
-        <UiIcon name="infoPath" />
-        <span>{isEscalated ? 'Eskaliert — Bitte manuell prüfen' : 'KI-Antwortvorschlag'}</span>
-        {hasAlternative && (
-          <div className={styles.pendingTabs} role="tablist">
-            {([0, 1] as const).map(i => (
-              <button
-                key={i}
-                type="button"
-                role="tab"
-                aria-selected={tab === i}
-                className={`${styles.pendingTab} ${tab === i ? styles.pendingTabActive : ''}`}
-                onClick={() => setActive(i)}
-              >
-                {i === 0 ? 'Vorschlag 1' : 'Vorschlag 2 (kürzer)'}
-              </button>
-            ))}
-          </div>
+    <div className={styles.pendingBannerWrap}>
+      <ReplyComposer
+        header={(
+          <>
+            <UiIcon name="infoPath" />
+            <span>{isEscalated ? 'Eskaliert — Bitte manuell prüfen' : 'KI-Antwortvorschlag'}</span>
+            {hasAlternative && (
+              <Segmented label="Antwortvorschläge" size="sm">
+                {([0, 1] as const).map(i => (
+                  <SegmentButton key={i} size="sm" active={tab === i} onClick={() => setActive(i)}>
+                    {i === 0 ? 'Vorschlag 1' : 'Vorschlag 2 (kürzer)'}
+                  </SegmentButton>
+                ))}
+              </Segmented>
+            )}
+          </>
         )}
-      </div>
-      <textarea
-        className={styles.pendingTextarea}
-        value={displayReply}
-        onChange={(e) => setEdits(prev => ({ ...prev, [tab]: e.target.value }))}
-        rows={4}
-        placeholder={isEscalated ? 'Eigene Antwort schreiben und von der KI verbessern lassen...' : ''}
+        field={(
+          <>
+            <textarea
+              className={fieldStyles.field}
+              value={displayReply}
+              onChange={(e) => setEdits(prev => ({ ...prev, [tab]: e.target.value }))}
+              rows={4}
+              placeholder={isEscalated ? 'Eigene Antwort schreiben und von der KI verbessern lassen...' : ''}
+            />
+            {refineError && <div className={styles.pendingError}>{refineError}</div>}
+          </>
+        )}
+        actions={(
+          <>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={!displayReply.trim() || busy}
+              loading={control.isPending || isSending}
+              onClick={() => control.mutate({ action: 'approve', conversationId, editedMessage: displayReply.trim() })}
+            >
+              Senden
+            </Button>
+            <Button variant="secondary" size="sm" disabled={!displayReply.trim() || busy} loading={refine.isPending} onClick={() => runRefine('improve')}>
+              Mit KI verbessern
+            </Button>
+            <Button variant="ghost" size="sm" disabled={!displayReply.trim() || busy} onClick={() => runRefine('shorter')}>
+              Kürzer
+            </Button>
+            <Button variant="ghost" size="sm" disabled={!displayReply.trim() || busy} onClick={() => runRefine('friendlier')}>
+              Freundlicher
+            </Button>
+            {undoStack.length > 0 && (
+              <Button variant="ghost" size="sm" disabled={busy} onClick={undo}>
+                Rückgängig
+              </Button>
+            )}
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => control.mutate({ action: 'reject', conversationId })}>
+              Verwerfen
+            </Button>
+          </>
+        )}
       />
-      {refineError && <div className={styles.pendingError}>{refineError}</div>}
-      <div className={styles.pendingActions}>
-        <Button
-          variant="primary"
-          size="sm"
-          disabled={!displayReply.trim() || busy}
-          loading={control.isPending || isSending}
-          onClick={() => control.mutate({ action: 'approve', conversationId, editedMessage: displayReply.trim() })}
-        >
-          Senden
-        </Button>
-        <Button variant="secondary" size="sm" disabled={!displayReply.trim() || busy} loading={refine.isPending} onClick={() => runRefine('improve')}>
-          Mit KI verbessern
-        </Button>
-        <Button variant="ghost" size="sm" disabled={!displayReply.trim() || busy} onClick={() => runRefine('shorter')}>
-          Kürzer
-        </Button>
-        <Button variant="ghost" size="sm" disabled={!displayReply.trim() || busy} onClick={() => runRefine('friendlier')}>
-          Freundlicher
-        </Button>
-        {undoStack.length > 0 && (
-          <Button variant="ghost" size="sm" disabled={busy} onClick={undo}>
-            Rückgängig
-          </Button>
-        )}
-        <Button variant="ghost" size="sm" disabled={busy} onClick={() => control.mutate({ action: 'reject', conversationId })}>
-          Verwerfen
-        </Button>
-      </div>
     </div>
   );
 }
@@ -174,14 +178,18 @@ function ConversationLimitBanner({ conversationId, limitInfo }: {
 
   return (
     <div className={styles.limitBanner}>
-      <BotBanner
+      <Notice
+        tone="warning"
+        compact
         title="Limit für diese Unterhaltung erreicht"
-        description={`Die KI hat hier ${limitInfo.streak} von ${limit} Antworten in Folge gesendet. Die nächste Antwort wartet als Vorschlag — bei längeren Gesprächen kannst du das Limit aufheben.`}
+        actions={(
+          <Button variant="secondary" size="sm" loading={control.isPending} disabled={control.isPending} onClick={() => setUnlimited(true)}>
+            Limit aufheben (unbegrenzt)
+          </Button>
+        )}
       >
-        <Button variant="secondary" size="sm" loading={control.isPending} disabled={control.isPending} onClick={() => setUnlimited(true)}>
-          Limit aufheben (unbegrenzt)
-        </Button>
-      </BotBanner>
+        {`Die KI hat hier ${limitInfo.streak} von ${limit} Antworten in Folge gesendet. Die nächste Antwort wartet als Vorschlag — bei längeren Gesprächen kannst du das Limit aufheben.`}
+      </Notice>
     </div>
   );
 }
@@ -203,7 +211,7 @@ function MessageBubble({ message, isAiSent }: { message: Message; isAiSent?: boo
       <div className={styles.bubbleText}>{message.textShort}</div>
       <span className={styles.bubbleTime}>
         {isAiSent && (
-          <UiIcon name="lightbulb" size={10} className={styles.bubbleIcon} />
+          <UiIcon name="lightbulb" size="2xs" className={styles.bubbleIcon} />
         )}
         {formatDayMonthTime(message.receivedDate)}
       </span>
@@ -215,7 +223,7 @@ function BackButton({ onBack }: { onBack: () => void }) {
   return (
     <span className={styles.chatBack}>
       <Button variant="ghost" size="iconSm" onClick={onBack} title="Zurück" aria-label="Zurück">
-        <UiIcon name="chevronLeft" size={20} />
+        <UiIcon name="chevronLeft" size="lg" />
       </Button>
     </span>
   );
@@ -244,30 +252,20 @@ export function ChatView({ conversationId, onBack }: ChatViewProps) {
   }, [conv?.messages?.length]);
 
   // Auto-resize textarea
-  const handleInput = useCallback(() => {
-    const el = textareaRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = Math.min(el.scrollHeight, 120) + 'px';
-  }, []);
+  const { adjust: handleInput, reset: resetTextarea } = useAutoGrowTextarea(120, textareaRef);
 
   const handleSend = useCallback(() => {
     if (!draft.trim() || sendMessage.isPending) return;
     const message = draft.trim();
     setDraft('');
-    if (textareaRef.current) textareaRef.current.style.height = 'auto';
+    resetTextarea();
     sendMessage.mutate(
       { conversationId, message },
       { onError: () => setDraft(message) },
     );
-  }, [draft, conversationId, sendMessage]);
+  }, [draft, conversationId, sendMessage, resetTextarea]);
 
-  const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      handleSend();
-    }
-  }, [handleSend]);
+  const handleKeyDown = useEnterToSend(handleSend);
 
   if (blocked && !conv) {
     return (
