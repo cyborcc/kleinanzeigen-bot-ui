@@ -390,6 +390,7 @@ export async function ensureSession(
         session.userId = userId;
         session.status = 'ready';
         saveCookiesToDisk(workspace, cookies, userId, cookieJar);
+        releaseIdleBrowser(workspace, session);
         return session;
       }
       // JSESSIONID valid but access_token expired — navigate to KA to get fresh token without re-login
@@ -407,6 +408,7 @@ export async function ensureSession(
           session.userId = userId;
           session.status = 'ready';
           saveCookiesToDisk(workspace, fresh.cookies, userId, fresh.cookieJar);
+          releaseIdleBrowser(workspace, session);
           return session;
         }
       } catch { /* refresh failed, fall through to full login */ }
@@ -475,6 +477,7 @@ export async function ensureSession(
     await updateProtectionState(workspace, (s) => ({ ...s, loginGuard: { ...s.loginGuard, failures: 0, lastFailureAt: 0 } }));
     // A user-initiated login ends a paused auto-responder right away instead of at its next 2-min re-check.
     if (!opts.automatic) resumeResponderNow(workspace);
+    releaseIdleBrowser(workspace, session);
     return session;
   } catch (err) {
     // Kill the Chromium this call started: a leftover headless browser keeps the shared
@@ -1010,6 +1013,16 @@ function logFallbackNotUsed(workspace: string, reason: string): void {
   if (lastNotUsedReason.get(workspace) === reason) return;
   lastNotUsedReason.set(workspace, reason);
   console.warn(`[messaging] fallback browser not used: ${reason}`);
+}
+
+/**
+ * After the session start the browser is no longer needed: the cookies run in HTTP mode, and a short-lived browser is started on
+ * demand (403 fallback, token renewal). Marking it on-demand lets the idle timer close it after FALLBACK_IDLE_MS, which frees ~0.5 GB per account.
+ */
+function releaseIdleBrowser(workspace: string, session: BrowserSession): void {
+  if (!session.proc) return;
+  session.onDemand = true;
+  touchOnDemandBrowser(workspace, session);
 }
 
 /** Keep an on-demand browser alive while it is used; close it after 2 minutes without a request. */
