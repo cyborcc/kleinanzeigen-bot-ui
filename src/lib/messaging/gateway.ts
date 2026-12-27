@@ -154,6 +154,8 @@ interface BrowserSession {
   startedAt: number;
   // Set while the browser was started only to get past a 403 (closes again after idle).
   onDemand?: boolean;
+  // Node was refused (403) and the browser answers instead: only then does every request keep the on-demand browser alive.
+  blocked?: boolean;
   idleTimer?: NodeJS.Timeout;
   launching?: Promise<LaunchOutcome>;
   /** The running access-token renewal (one at a time) and when the last one failed (retry throttle). */
@@ -505,6 +507,7 @@ function killSessionBrowser(session: BrowserSession): void {
   clearTimeout(session.idleTimer);
   session.idleTimer = undefined;
   session.onDemand = false;
+  session.blocked = false;
   if (!session.proc) return;
   const proc = session.proc;
   session.proc = null;
@@ -1259,7 +1262,8 @@ async function gatewayAttempt(url: string, workspace: string, session: BrowserSe
   if (live) {
     const viaLive = await fetchInBrowserSafely(live.port, url, init, { navigate: live.own });
     if (viaLive) {
-      touchOnDemandBrowser(workspace, session);
+      // A browser launched only for a renewal closes after its idle time even while the responder polls; a blocked Node keeps it open.
+      if (session.blocked) touchOnDemandBrowser(workspace, session);
       return { response: browserResponse(viaLive), viaBrowser: true };
     }
   }
@@ -1280,6 +1284,7 @@ async function gatewayAttempt(url: string, workspace: string, session: BrowserSe
   } else {
     const outcome = await launchOnDemandBrowser(workspace, session);
     if (outcome === 'launched') {
+      session.blocked = true;
       const viaOnDemand = await fetchInBrowserSafely(session.cdpPort, url, init, { navigate: true });
       touchOnDemandBrowser(workspace, session);
       if (viaOnDemand) {
